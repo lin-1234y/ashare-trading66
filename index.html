@@ -1,0 +1,1084 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>网格量化分析终端V5.9</title>
+    
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="网格量化">
+    
+    <script>
+        const manifest = {
+            "name": "网格交易记录与分析",
+            "short_name": "网格记账",
+            "start_url": window.location.href,
+            "display": "standalone",
+            "background_color": "#121212",
+            "theme_color": "#121212",
+            "icons": [{
+                "src": "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%233b82f6'/><text y='65' x='15' fill='white' font-size='50' font-weight='bold'>网</text></svg>",
+                "sizes": "192x192",
+                "type": "image/svg+xml"
+            }]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], {type: 'application/json'});
+        const link = document.createElement('link');
+        link.rel = 'manifest';
+        link.href = URL.createObjectURL(blob);
+        document.getElementsByTagName('head')[0].appendChild(link);
+    </script>
+
+    <style>
+        :root {
+            --bg-color: #121212;
+            --card-bg: #1e1e1e;
+            --text-color: #e0e0e0;
+            --text-muted: #888;
+            --up-color: #ef4444;
+            --down-color: #10b981;
+            --primary: #3b82f6;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; 
+            background: var(--bg-color); color: var(--text-color); 
+            padding-top: calc(15px + env(safe-area-inset-top)); 
+            padding-bottom: calc(75px + env(safe-area-inset-bottom)); 
+        }
+        .nav-bar { 
+            position: fixed; bottom: 0; left: 0; right: 0; 
+            height: calc(60px + env(safe-area-inset-bottom)); 
+            background: #1a1a1a; display: flex; justify-content: space-around; align-items: center; 
+            border-top: 1px solid #2d2d2d; padding-bottom: env(safe-area-inset-bottom); z-index: 1000; 
+        }
+        .nav-item { flex: 1; text-align: center; font-size: 11px; color: var(--text-muted); cursor: pointer; padding: 5px 0; }
+        .nav-item.active { color: var(--primary); font-weight: bold; }
+        .nav-icon { font-size: 18px; margin-bottom: 2px; }
+        .panel { display: none; padding: 15px; }
+        .panel.active { display: block; }
+        h2 { margin-bottom: 15px; font-size: 22px; font-weight: 600; }
+        .card { background: var(--card-bg); border-radius: 12px; padding: 15px; margin-bottom: 15px; border: 1px solid #2d2d2d; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; font-size: 12px; color: var(--text-muted); margin-bottom: 4px; }
+        input, select, button { width: 100%; padding: 12px; background: #2a2a2a; border: 1px solid #3a3a3a; border-radius: 8px; color: #fff; font-size: 14px; -webkit-appearance: none; }
+        input:focus, select:focus { border-color: var(--primary); outline: none; }
+        button.btn-submit { background: var(--primary); border: none; font-weight: bold; cursor: pointer; margin-top: 10px; font-size: 16px; }
+        .num-large { font-size: 20px; font-weight: bold; margin-top: 5px; font-family: "Courier New", monospace; }
+        .up { color: var(--up-color); }
+        .down { color: var(--down-color); }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+        th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #2d2d2d; }
+        th { color: var(--text-muted); font-size: 11px; }
+        .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; text-align: center; }
+        .calendar-day-head { font-size: 12px; color: var(--text-muted); padding: 5px 0; font-weight: bold; }
+        .calendar-cell { background: #1a1a1a; min-height: 52px; border-radius: 6px; padding: 4px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid #252525; }
+        .calendar-cell .day-num { font-size: 11px; text-align: left; color: var(--text-muted); }
+        .calendar-cell .day-profit { font-size: 9px; font-weight: bold; text-align: right; overflow: hidden; white-space: nowrap; }
+        .init-pos-item { display: flex; justify-content: space-between; background: #252525; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; font-size: 13px; }
+        
+        .match-pool-title { font-size: 12px; color: var(--text-muted); margin-top: 8px; font-weight: bold; }
+        .match-pool-box { background: #151515; padding: 8px; border-radius: 6px; margin-top: 4px; font-family: "Courier New", monospace; font-size: 12px; word-break: break-all; color: #60a5fa; line-height: 1.5; }
+    </style>
+</head>
+<body>
+
+    <div style="padding: 10px 15px 5px 15px; display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-weight: bold; color: var(--primary); font-size: 14px;">📈 网格量化分析终端 V5.9 高容错灾备版</span>
+        <button onclick="triggerDataRefresh()" style="width:auto; padding: 6px 12px; font-size:12px; background:#222; border-radius:6px;">刷新行情</button>
+    </div>
+
+    <div id="p1" class="panel active">
+        <h2>资金总览</h2>
+        <div class="card grid-2">
+            <div><label>资产总值</label><div class="num-large" id="v-total-assets">0.00</div></div>
+            <div><label>当日资产总盈亏</label><div class="num-large" id="v-today-profit">0.00</div></div>
+        </div>
+        <div class="card grid-2">
+            <div><label>原始投入总资产</label><div class="num-large" id="v-origin-assets" style="color:#eab308">0.00</div></div>
+            <div><label>累计持仓滚动总盈亏</label><div class="num-large" id="v-total-return">0.00</div></div>
+        </div>
+        <div class="card grid-2">
+            <div><label>动态总市值</label><div class="num-large" id="v-total-market">0.00</div></div>
+            <div><label>可用现金</label><div class="num-large" id="v-cash">0.00</div></div>
+        </div>
+        <div class="card grid-2">
+            <div><label>已实现网格总锁利</label><div class="num-large" id="v-realized-profit" style="color: #60a5fa">0.00</div></div>
+            <div><label>累计交易总费用</label><div class="num-large" id="v-total-fees" style="color: #e11d48">0.00</div></div>
+        </div>
+    </div>
+
+    <div id="p2" class="panel">
+        <h2>录入新交易/公司红利</h2>
+        <form action="javascript:void(0);" onsubmit="submitTransaction()">
+            <div class="card">
+                <div class="form-group">
+                    <label>交易日期</label>
+                    <input type="date" id="t-date" enterkeyhint="next">
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>股票代码</label>
+                        <input type="text" id="t-code" placeholder="如: 000792" oninput="autoFillStockName(this.value)" enterkeyhint="next">
+                    </div>
+                    <div class="form-group">
+                        <label>股票名称 <span id="name-status" style="font-size:10px; color:#60a5fa;"></span></label>
+                        <input type="text" id="t-name" placeholder="股票名称" enterkeyhint="next">
+                    </div>
+                </div>
+                <div class="grid-2">
+                    <div class="form-group">
+                        <label>动作类型</label>
+                        <select id="t-type" onchange="adjustFormByAction(this.value)">
+                            <option value="BUY">买入 (低吸)</option>
+                            <option value="SELL">卖出 (高抛)</option>
+                            <option value="DIVIDEND">派息分红 (价格填0, 数量填所得现金)</option>
+                            <option value="BONUS_SHARES">送转红股 (价格填0, 数量填送股数)</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label id="lbl-t-price">成交价格</label>
+                        <input type="number" id="t-price" step="0.001" inputmode="decimal" enterkeyhint="next">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label id="lbl-t-volume">成交股数</label>
+                    <input type="number" id="t-volume" step="100" placeholder="股" inputmode="numeric" enterkeyhint="done">
+                </div>
+                <button type="submit" class="btn-submit">确认记账并运行网格匹配</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="p3" class="panel">
+        <h2>网格邻近价格匹配看板</h2>
+        <div id="match-container"></div>
+    </div>
+
+    <div id="p4" class="panel">
+        <h2>证券持仓与清仓结算监控</h2>
+        <div class="card" style="padding:5px; overflow-x: auto;">
+            <table>
+                <thead>
+                    <tr><th>股票</th><th>持有股数</th><th>现在成本</th><th>最新价</th><th>真实账面盈亏</th><th>账面市值</th></tr>
+                </thead>
+                <tbody id="position-table-body"></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="p5" class="panel">
+        <h2>账目交易流水线</h2>
+        
+        <div class="card grid-2" style="margin-bottom: 12px; padding: 10px; background: #151515;">
+            <div>
+                <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:2px;">过滤指定股票</label>
+                <select id="ledger-filter-stock" onchange="renderLedger()" style="padding: 6px 8px; font-size: 12px; height:34px;">
+                    <option value="ALL">全部股票流水</option>
+                </select>
+            </div>
+            <div>
+                <label style="font-size:11px; color:var(--text-muted); display:block; margin-bottom:2px;">时间排序规则</label>
+                <select id="ledger-sort-order" onchange="renderLedger()" style="padding: 6px 8px; font-size: 12px; height:34px;">
+                    <option value="DESC">时间降序 (最新在前)</option>
+                    <option value="ASC">时间升序 (最早在前)</option>
+                </select>
+            </div>
+        </div>
+        
+        <div id="ledger-container"></div>
+    </div>
+
+    <div id="p6" class="panel">
+        <h2>统计与全局设置</h2>
+        
+        <div class="card">
+            <h3 style="font-size:14px; margin-bottom:10px; color:var(--primary)">🔍 阶段资产与对冲统计</h3>
+            <div class="grid-2">
+                <div><label>开始日期</label><input type="date" id="stat-start-date"></div>
+                <div><label>结束日期</label><input type="date" id="stat-end-date"></div>
+            </div>
+            <button onclick="runRangeStatistics()" style="padding:8px; margin-top:8px; font-size:13px; background:#252525; border:none; color:#fff;">执行阶段多维统计</button>
+            <div class="grid-2" style="margin-top:12px; background:#1a1a1a; padding:10px; border-radius:6px;">
+                <div><label>期间净资产变动</label><div style="font-size:15px; font-weight:bold;" id="range-asset-change">0.00</div></div>
+                <div><label>期间网格对冲对数</label><div style="font-size:15px; font-weight:bold; color:#60a5fa;" id="range-match-count">0 组</div></div>
+            </div>
+        </div>
+
+        <div class="card" style="padding:10px;">
+            <div style="text-align:center; margin-bottom:8px; font-weight:bold; font-size:13px; color:var(--text-muted)" id="calendar-month-title">财富日历</div>
+            <div class="calendar-grid" id="calendar-container"></div>
+        </div>
+
+        <div class="card">
+            <h3 style="font-size:14px; margin-bottom:10px; color:var(--primary)">⚙️ 全局配置参数中心</h3>
+            <div class="grid-2">
+                <div class="form-group"><label>买入佣金(%)</label><input type="number" id="cfg-commission" value="0.025" step="0.001" onchange="saveConfig()"></div>
+                <div class="form-group"><label>卖出印花税(%)</label><input type="number" id="cfg-tax" value="0.05" step="0.01" onchange="saveConfig()"></div>
+            </div>
+            <div class="form-group"><label>初始注入现金</label><input type="number" id="cfg-init-cash" value="100000" onchange="saveConfig()"></div>
+            
+            <div style="border-top:1px solid #333; padding-top:10px; margin-top:5px;">
+                <label style="font-size:12px; color:var(--text-muted); display:block; margin-bottom:6px;">原来持仓设置 (初始历史底仓参数)</label>
+                <div class="grid-2" style="margin-bottom:8px;">
+                    <input type="text" id="add-init-code" placeholder="代码" style="padding:8px; font-size:12px;">
+                    <input type="text" id="add-init-name" placeholder="名称" style="padding:8px; font-size:12px;">
+                </div>
+                <div class="grid-2" style="margin-bottom:8px;">
+                    <input type="number" id="add-init-vol" placeholder="底仓股数" style="padding:8px; font-size:12px;">
+                    <input type="number" id="add-init-cost" placeholder="原始成本价" style="padding:8px; font-size:12px;" step="0.001">
+                </div>
+                <button onclick="addInitialPosition()" style="padding:8px; background:var(--primary); font-size:12px; font-weight:bold; border:none; color:#fff;">保存/重置底仓</button>
+                <div id="init-pos-list" style="margin-top:10px;"></div>
+            </div>
+        </div>
+        <div class="card">
+            <h3 style="font-size:14px; margin-bottom:10px; color:var(--primary)">💾 数据备份与恢复</h3>
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:10px; line-height:1.6;">
+                备份会将所有数据（交易流水、底仓、配置、历史资产、股票名称学习库）打包成一个 .json 文件下载到本地。恢复时选择该文件即可还原全部数据。
+            </div>
+            <div class="grid-2" style="gap:10px;">
+                <button onclick="exportBackup()" style="padding:10px; background:#1d4ed8; border:none; color:#fff; font-weight:bold; font-size:13px; border-radius:8px;">⬇ 导出备份文件</button>
+                <button onclick="document.getElementById('import-file-input').click()" style="padding:10px; background:#065f46; border:none; color:#fff; font-weight:bold; font-size:13px; border-radius:8px;">⬆ 导入备份文件</button>
+            </div>
+            <input type="file" id="import-file-input" accept=".json" style="display:none;" onchange="importBackup(this)">
+            <div id="backup-status" style="margin-top:10px; font-size:12px; color:#60a5fa; min-height:18px;"></div>
+        </div>
+    </div>
+
+    <div class="nav-bar">
+        <div class="nav-item active" onclick="switchPanel(1)"><div class="nav-icon">📊</div>总览</div>
+        <div class="nav-item" onclick="switchPanel(2)"><div class="nav-icon">➕</div>新增</div>
+        <div class="nav-item" onclick="switchPanel(3)"><div class="nav-icon">🔄</div>匹配</div>
+        <div class="nav-item" onclick="switchPanel(4)"><div class="nav-icon">💼</div>持仓</div>
+        <div class="nav-item" onclick="switchPanel(5)"><div class="nav-icon">📜</div>流水</div>
+        <div class="nav-item" onclick="switchPanel(6)"><div class="nav-icon">⚙️</div>设置</div>
+    </div>
+
+    <script>
+        // 健壮的数据初始化与历史老格式自动熔断兼容
+        let transactions = [];
+        try { transactions = JSON.parse(localStorage.getItem('g5_tx')) || []; } catch(e) { transactions = []; }
+        
+        let config = { commission: 0.025, tax: 0.05, initCash: 100000 };
+        try { 
+            let stored = JSON.parse(localStorage.getItem('g5_cfg'));
+            if(stored) config = Object.assign(config, stored);
+        } catch(e) {}
+        if(config.initCash === undefined) config.initCash = 100000;
+        
+        let stockPrices = {};
+        try { stockPrices = JSON.parse(localStorage.getItem('g5_prices')) || {}; } catch(e) { stockPrices = {}; }
+        
+        let initialPositions = {};
+        try { initialPositions = JSON.parse(localStorage.getItem('g5_init_pos')) || {}; } catch(e) { initialPositions = {}; }
+        
+        let historicalAssetsLog = {};
+        try { historicalAssetsLog = JSON.parse(localStorage.getItem('g5_assets_hist')) || {}; } catch(e) { historicalAssetsLog = {}; }
+
+        // ── 股票代码→名称字典：内置 + 用户历史学习库 ──────────────────────────
+        // 内置常用股票字典（可继续扩展）
+        const stockDict = {
+            "000792": "盐湖股份",
+            "601766": "中国中车",
+            "601318": "中国平安",
+            "600519": "贵州茅台",
+            "600136": "创新新材"
+            // 如需添加更多内置股票，在此行上方按格式继续添加
+        };
+
+        // 用户学习字典：每次成功录入交易时自动记住代码→名称对应关系
+        let learnedStockDict = {};
+        try { learnedStockDict = JSON.parse(localStorage.getItem('g5_learned_stocks')) || {}; } catch(e) { learnedStockDict = {}; }
+
+        // 查找股票名称（优先顺序：内置字典 → 用户学习库 → 在线查询 → 放弃）
+        function lookupStockName(code) {
+            if (stockDict[code]) return stockDict[code];
+            if (learnedStockDict[code]) return learnedStockDict[code];
+            return null;
+        }
+
+        // 将代码→名称记入用户学习库并持久化保存
+        function learnStockName(code, name) {
+            if (!code || !name) return;
+            // 不记录形如"A股XXXXXX"的占位名称，只记录真实名称
+            if (name === 'A股' + code) return;
+            learnedStockDict[code] = name;
+            try { localStorage.setItem('g5_learned_stocks', JSON.stringify(learnedStockDict)); } catch(e) {}
+        }
+
+        // 在线从东方财富查询股票名称（异步，查到后自动回填）
+        async function fetchStockNameOnline(code) {
+            try {
+                let secid = (code.startsWith('6') || code.startsWith('688')) ? '1.' + code : '0.' + code;
+                const res = await fetch('https://push2.eastmoney.com/api/qt/stock/get?secid=' + secid + '&fields=f57,f58');
+                const json = await res.json();
+                if (json && json.data && json.data.f58) {
+                    return json.data.f58; // f58 = 股票名称
+                }
+            } catch(e) {}
+            return null;
+        }
+
+        // 股票代码输入时触发：本地查 → 在线查 → 回填名称
+        function autoFillStockName(code) {
+            const nameInput = document.getElementById('t-name');
+            const statusEl = document.getElementById('name-status');
+            if (!nameInput) return;
+
+            code = code.trim();
+            if (code.length !== 6) {
+                if (statusEl) statusEl.innerText = '';
+                return;
+            }
+
+            // 先查本地字典（内置 + 已学习）
+            const localName = lookupStockName(code);
+            if (localName) {
+                nameInput.value = localName;
+                if (statusEl) statusEl.innerText = '✓ 已识别';
+                return;
+            }
+
+            // 本地找不到，尝试在线查询
+            if (statusEl) statusEl.innerText = '查询中…';
+            fetchStockNameOnline(code).then(function(onlineName) {
+                // 确认用户仍在输入同一代码，避免异步覆盖其他代码的结果
+                const currentCode = document.getElementById('t-code') ? document.getElementById('t-code').value.trim() : '';
+                if (currentCode !== code) return;
+
+                if (onlineName) {
+                    nameInput.value = onlineName;
+                    learnStockName(code, onlineName); // 自动记入学习库
+                    if (statusEl) statusEl.innerText = '✓ 在线获取';
+                } else {
+                    // 在线也失败：清空占位，提示用户手动填写
+                    nameInput.value = '';
+                    nameInput.placeholder = '请手动输入名称';
+                    if (statusEl) statusEl.innerText = '⚠ 请手动填写';
+                }
+            });
+        }
+        // ── 股票名称查找模块结束 ────────────────────────────────────────────────
+        
+        try {
+            document.getElementById('t-date').valueAsDate = new Date();
+            const tempDate = new Date();
+            document.getElementById('stat-end-date').valueAsDate = tempDate;
+            tempDate.setDate(1);
+            document.getElementById('stat-start-date').valueAsDate = tempDate;
+        } catch(e){}
+
+        try {
+            const inputs = Array.from(document.querySelectorAll('#p2 input, #p2 select'));
+            inputs.forEach((input, index) => {
+                input.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        if (input.id === 't-volume') {
+                            submitTransaction(); 
+                        } else {
+                            e.preventDefault();
+                            const nextInput = inputs[index + 1];
+                            if (nextInput) nextInput.focus();
+                        }
+                    }
+                });
+            });
+        } catch(e){}
+
+        const todayStrForHook = new Date().toISOString().split('T')[0];
+        if (historicalAssetsLog[todayStrForHook]) {
+            delete historicalAssetsLog[todayStrForHook];
+        }
+
+        function adjustFormByAction(val) {
+            if (val === 'DIVIDEND') {
+                document.getElementById('lbl-t-price').innerText = '成交价格 (派息填0)';
+                document.getElementById('t-price').value = 0;
+                document.getElementById('lbl-t-volume').innerText = '分红总现金金额 (元)';
+            } else if (val === 'BONUS_SHARES') {
+                document.getElementById('lbl-t-price').innerText = '成交价格 (送股填0)';
+                document.getElementById('t-price').value = 0;
+                document.getElementById('lbl-t-volume').innerText = '派送红股总股数 (股)';
+            } else {
+                document.getElementById('lbl-t-price').innerText = '成交价格';
+                document.getElementById('lbl-t-volume').innerText = '成交股数';
+            }
+        }
+
+        function saveConfig() {
+            config.commission = parseFloat(document.getElementById('cfg-commission').value) || 0;
+            config.tax = parseFloat(document.getElementById('cfg-tax').value) || 0;
+            config.initCash = parseFloat(document.getElementById('cfg-init-cash').value) || 0;
+            localStorage.setItem('g5_cfg', JSON.stringify(config));
+            calculateEngine();
+        }
+
+        function switchPanel(idx) {
+            document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+            document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+            const targetPanel = document.getElementById(`p${idx}`);
+            if(targetPanel) targetPanel.classList.add('active');
+            const navItems = document.querySelectorAll('.nav-item');
+            if(navItems[idx-1]) navItems[idx-1].classList.add('active');
+            calculateEngine();
+        }
+
+        function addInitialPosition() {
+            const code = document.getElementById('add-init-code').value.trim();
+            const name = document.getElementById('add-init-name').value.trim();
+            const vol = parseInt(document.getElementById('add-init-vol').value, 10);
+            const cost = parseFloat(document.getElementById('add-init-cost').value);
+
+            if(!code || isNaN(vol) || isNaN(cost)) { alert("请完整填入初始底仓字段"); return; }
+            initialPositions[code] = { name, volume: vol, cost };
+            localStorage.setItem('g5_init_pos', JSON.stringify(initialPositions));
+            
+            // 底仓录入时也顺带记住名称
+            if (name) learnStockName(code, name);
+
+            document.getElementById('add-init-code').value = "";
+            document.getElementById('add-init-name').value = "";
+            document.getElementById('add-init-vol').value = "";
+            document.getElementById('add-init-cost').value = "";
+            
+            const tStr = new Date().toISOString().split('T')[0];
+            delete historicalAssetsLog[tStr];
+
+            renderInitialPositionsList();
+            calculateEngine();
+        }
+
+        function removeInitialPosition(code) {
+            if(confirm("确定清除底仓参数吗？")) {
+                delete initialPositions[code];
+                localStorage.setItem('g5_init_pos', JSON.stringify(initialPositions));
+                const tStr = new Date().toISOString().split('T')[0];
+                delete historicalAssetsLog[tStr];
+                renderInitialPositionsList();
+                calculateEngine();
+            }
+        }
+
+        function renderInitialPositionsList() {
+            let html = '';
+            Object.keys(initialPositions).forEach(code => {
+                const p = initialPositions[code];
+                html += `<div class="init-pos-item">
+                    <span><b>${p.name} (${code})</b>: ${p.volume}股 @ ${p.cost}元</span>
+                    <span style="color:var(--up-color); cursor:pointer;" onclick="removeInitialPosition('${code}')">删除</span>
+                </div>`;
+            });
+            const container = document.getElementById('init-pos-list');
+            if(container) container.innerHTML = html;
+        }
+
+        function submitTransaction() {
+            const code = document.getElementById('t-code').value.trim();
+            const name = document.getElementById('t-name').value.trim();
+            const type = document.getElementById('t-type').value;
+            const price = parseFloat(document.getElementById('t-price').value) || 0;
+            const volume = parseFloat(document.getElementById('t-volume').value) || 0;
+            const date = document.getElementById('t-date').value;
+
+            if(!code || volume <= 0) { alert("请完整输入数据字段"); return; }
+
+            // 录入交易时自动学习代码→名称，下次输入代码可自动填充
+            if (name) learnStockName(code, name);
+
+            let fee = 0;
+            if (type === 'BUY' || type === 'SELL') {
+                const amt = price * volume;
+                fee += Math.max(5, amt * (config.commission / 100)); 
+                if(type === 'SELL') fee += amt * (config.tax / 100); 
+            }
+
+            transactions.push({ id: Date.now().toString(), date, code, name, type, price, volume, fee });
+            transactions.sort((a,b) => new Date(a.date) - new Date(b.date)); 
+            localStorage.setItem('g5_tx', JSON.stringify(transactions));
+
+            if(!stockPrices[code] && (type === 'BUY' || type === 'SELL')) {
+                stockPrices[code] = { price: price, yesterdayPrice: price };
+                localStorage.setItem('g5_prices', JSON.stringify(stockPrices));
+            }
+
+            delete historicalAssetsLog[date];
+
+            // 清除名称状态提示
+            const statusEl = document.getElementById('name-status');
+            if (statusEl) statusEl.innerText = '';
+
+            alert("账目记录成功！");
+            document.getElementById('t-code').value = "";
+            document.getElementById('t-name').value = "";
+            document.getElementById('t-price').value = "";
+            document.getElementById('t-volume').value = "";
+            calculateEngine();
+            switchPanel(1);
+        }
+
+        function deleteTransaction(id) {
+            if(confirm("确定抹去此流水吗？")) {
+                const tx = transactions.find(t => t.id === id);
+                if(tx) delete historicalAssetsLog[tx.date];
+                transactions = transactions.filter(t => t.id !== id);
+                localStorage.setItem('g5_tx', JSON.stringify(transactions));
+                calculateEngine();
+            }
+        }
+
+        let rangeMatchesGlobal = []; 
+
+        // 彻底废除任何可导致移动端WebView罢工的扩展语法，改用传统高容错流线渲染
+        function renderLedger() {
+            try {
+                const filterDropdown = document.getElementById('ledger-filter-stock');
+                const sortDropdown = document.getElementById('ledger-sort-order');
+                
+                const filterStock = filterDropdown ? filterDropdown.value : 'ALL';
+                const sortOrder = sortDropdown ? sortDropdown.value : 'DESC';
+                
+                let displayTxs = [];
+                for(let i=0; i<transactions.length; i++) {
+                    let t = transactions[i];
+                    if (filterStock === 'ALL' || t.code === filterStock) {
+                        displayTxs.push(Object.assign({}, t));
+                    }
+                }
+                
+                displayTxs.sort((a, b) => {
+                    const dateA = new Date(a.date || 0);
+                    const dateB = new Date(b.date || 0);
+                    if (dateA - dateB !== 0) {
+                        return sortOrder === 'DESC' ? dateB - dateA : dateA - dateB;
+                    }
+                    const idA = parseFloat(a.id) || 0;
+                    const idB = parseFloat(b.id) || 0;
+                    return sortOrder === 'DESC' ? idB - idA : idA - idB;
+                });
+                
+                let p5Html = '';
+                displayTxs.forEach(tx => {
+                    let typeTxt = tx.type;
+                    if(tx.type==='BUY') typeTxt = '买入';
+                    else if(tx.type==='SELL') typeTxt = '卖出';
+                    else if(tx.type==='DIVIDEND') typeTxt = '派息分红';
+                    else if(tx.type==='BONUS_SHARES') typeTxt = '送转红股';
+
+                    let detailTxt = `价格: ${tx.price} | 股数: ${tx.volume} | 产生税费: ${(tx.fee || 0).toFixed(2)}`;
+                    if(tx.type === 'DIVIDEND') detailTxt = `派发红利现金: +${tx.volume} 元`;
+                    if(tx.type === 'BONUS_SHARES') detailTxt = `公司送转股份: +${tx.volume} 股`;
+
+                    p5Html += `<div class="card" style="position:relative; padding-right:70px;">
+                        <span class="${(tx.type==='BUY'||tx.type==='DIVIDEND'||tx.type==='BONUS_SHARES')?'up':'down'}" style="font-weight:bold; font-size:14px;">[${typeTxt}] ${tx.name}</span>
+                        <div style="font-size:12px; margin-top:4px;">${detailTxt}</div>
+                        <div style="font-size:11px; color:var(--text-muted); margin-top:2px;">变动日期: ${tx.date} <small style="color:#555; margin-left:5px;">(${tx.code})</small></div>
+                        <button onclick="deleteTransaction('${tx.id}')" style="position:absolute; right:12px; top:15px; width:auto; padding:4px 8px; font-size:11px; background:var(--up-color); border:none; color:#fff;">删除</button>
+                    </div>`;
+                });
+
+                const container = document.getElementById('ledger-container');
+                if(container) {
+                    container.innerHTML = p5Html || '<div class="card">在该过滤条件下暂无符合条件的交易流水</div>';
+                }
+            } catch(e) {
+                console.error("流水组件恢复器拦截:", e);
+            }
+        }
+
+        // 沙箱组装引擎：核心计算模块相互完全解耦，确保总览数字绝对优先跑通
+        function calculateEngine() {
+            // 1. 回显基础参数中心
+            try {
+                if(document.getElementById('cfg-commission')) document.getElementById('cfg-commission').value = config.commission;
+                if(document.getElementById('cfg-tax')) document.getElementById('cfg-tax').value = config.tax;
+                if(document.getElementById('cfg-init-cash')) document.getElementById('cfg-init-cash').value = config.initCash;
+                renderInitialPositionsList();
+            } catch(e){}
+
+            // 2. 底层通用基础变量编译
+            let originalInvestedAssets = parseFloat(config.initCash) || 0;
+            Object.keys(initialPositions).forEach(c => {
+                if(initialPositions[c]) {
+                    originalInvestedAssets += ((initialPositions[c].volume || 0) * (initialPositions[c].cost || 0));
+                }
+            });
+
+            let cash = parseFloat(config.initCash) || 0;
+            let totalStockPoolRealizedProfit = {}; 
+            let stockPools = {};
+            rangeMatchesGlobal = [];
+            let todayStr = new Date().toISOString().split('T')[0];
+            let totalFeesSum = 0;
+
+            transactions.forEach(tx => {
+                if(!stockPools[tx.code]) {
+                    stockPools[tx.code] = { name: tx.name, txs: [] };
+                    totalStockPoolRealizedProfit[tx.code] = 0;
+                }
+                stockPools[tx.code].txs.push(Object.assign({}, tx));
+                
+                if (tx.type === 'BUY') {
+                    cash -= (tx.price * tx.volume + (tx.fee || 0));
+                } else if (tx.type === 'SELL') {
+                    cash += (tx.price * tx.volume - (tx.fee || 0));
+                } else if (tx.type === 'DIVIDEND') {
+                    cash += tx.volume;
+                }
+                totalFeesSum += (tx.fee || 0);
+            });
+
+            // 3. 动态刷新各股流水平选菜单（采用万能原生For循环取代扩展运算符，彻底消除WebView死锁风险）
+            try {
+                const filterDropdown = document.getElementById('ledger-filter-stock');
+                if (filterDropdown) {
+                    const currentSelection = filterDropdown.value;
+                    filterDropdown.innerHTML = '<option value="ALL">全部股票流水</option>';
+                    
+                    let uniqueCodes = [];
+                    transactions.forEach(t => {
+                        if(t.code && uniqueCodes.indexOf(t.code) === -1) {
+                            uniqueCodes.push(t.code);
+                        }
+                    });
+
+                    uniqueCodes.forEach(c => {
+                        let txWithCode = transactions.find(t => t.code === c);
+                        let name = txWithCode ? txWithCode.name : '未知';
+                        filterDropdown.innerHTML += `<option value="${c}">${name} (${c})</option>`;
+                    });
+
+                    let hasSelection = false;
+                    for(let i=0; i<filterDropdown.options.length; i++) {
+                        if(filterDropdown.options[i].value === currentSelection) {
+                            hasSelection = true;
+                            break;
+                        }
+                    }
+                    if (hasSelection) filterDropdown.value = currentSelection;
+                }
+            } catch(e){}
+
+            // 4. 计算网格波段利差匹配（沙箱化运行）
+            let matchDisplayData = {};
+            try {
+                Object.keys(stockPools).forEach(code => {
+                    let pool = stockPools[code];
+                    let matchedPairs = [];
+                    let totalMatchedVolumeForStock = 0;
+                    let poolPool = []; 
+
+                    pool.txs.forEach(tx => {
+                        if(tx.type !== 'BUY' && tx.type !== 'SELL') return;
+                        let incomingVol = tx.volume || 0;
+                        let matchTypeNeeded = tx.type === 'BUY' ? 'SELL' : 'BUY';
+
+                        while (incomingVol > 0 && poolPool.some(p => p.type === matchTypeNeeded && p.remaining > 0)) {
+                            let bestIdx = -1;
+                            let minDiff = Infinity;
+                            
+                            for(let i=0; i<poolPool.length; i++) {
+                                if(poolPool[i].type !== matchTypeNeeded || poolPool[i].remaining <= 0) continue;
+                                
+                                let diff = -1;
+                                if (tx.type === 'BUY') {
+                                    if (poolPool[i].price > tx.price) diff = poolPool[i].price - tx.price; 
+                                    else if (poolPool[i].price === tx.price) diff = 99999; 
+                                } else {
+                                    if (tx.price > poolPool[i].price) diff = tx.price - poolPool[i].price; 
+                                    else if (tx.price === poolPool[i].price) diff = 99999; 
+                                }
+
+                                if (diff >= 0 && diff < minDiff) {
+                                    minDiff = diff;
+                                    bestIdx = i;
+                                }
+                            }
+
+                            if(bestIdx !== -1) {
+                                let matchTarget = poolPool[bestIdx];
+                                let currentTake = Math.min(incomingVol, matchTarget.remaining);
+
+                                let shareFeeTarget = matchTarget.totalVolume > 0 ? (currentTake / matchTarget.totalVolume) * (matchTarget.fee || 0) : 0;
+                                let shareFeeCurrent = tx.volume > 0 ? (currentTake / tx.volume) * (tx.fee || 0) : 0;
+
+                                let buyP = tx.type === 'BUY' ? tx.price : matchTarget.price;
+                                let sellP = tx.type === 'SELL' ? tx.price : matchTarget.price;
+                                let singleNetProfit = (sellP - buyP) * currentTake - (shareFeeTarget + shareFeeCurrent);
+
+                                totalStockPoolRealizedProfit[code] = (totalStockPoolRealizedProfit[code] || 0) + singleNetProfit;
+                                totalMatchedVolumeForStock += currentTake;
+
+                                matchedPairs.push({
+                                    date: tx.date, buyPrice: buyP, sellPrice: sellP, volume: currentTake, profit: singleNetProfit
+                                });
+                                rangeMatchesGlobal.push({ date: tx.date, profit: singleNetProfit });
+                                matchTarget.remaining -= currentTake;
+                                incomingVol -= currentTake;
+                            } else {
+                                break;
+                            }
+                        }
+
+                        if(incomingVol > 0) {
+                            poolPool.push({
+                                type: tx.type, price: tx.price, totalVolume: tx.volume, fee: tx.fee, remaining: incomingVol
+                            });
+                        }
+                    });
+
+                    let unmatchedChunks = [];
+                    poolPool.forEach(p => {
+                        if(p.remaining > 0) {
+                            let volSign = p.type === 'BUY' ? p.remaining : -p.remaining;
+                            unmatchedChunks.push(`${p.price}*${volSign}`);
+                        }
+                    });
+
+                    matchDisplayData[code] = {
+                        name: pool.name,
+                        pairs: matchedPairs,
+                        totalMatchedVol: totalMatchedVolumeForStock,
+                        unmatchedStr: unmatchedChunks.length > 0 ? unmatchedChunks.join(", ") : "0"
+                    };
+                });
+            } catch(e){}
+
+            // 5. 组装并更新持仓监控看板
+            let totalMarketValue = 0;
+            try {
+                let p4Html = '';
+                let allUniqueStockCodes = new Set();
+                Object.keys(stockPools).forEach(k => allUniqueStockCodes.add(k));
+                Object.keys(initialPositions).forEach(k => allUniqueStockCodes.add(k));
+
+                allUniqueStockCodes.forEach(code => {
+                    const pool = stockPools[code] || { name: (initialPositions[code] ? initialPositions[code].name : ''), txs: [] };
+                    const initPos = initialPositions[code] || { volume: 0, cost: 0 };
+                    const live = stockPrices[code] || { price: 0, yesterdayPrice: 0 };
+                    if (!live.yesterdayPrice) live.yesterdayPrice = live.price;
+
+                    let flowNetVol = 0;
+                    let totalDividendCash = 0; 
+                    let totalBonusShares = 0;   
+
+                    pool.txs.forEach(tx => {
+                        if(tx.type === 'BUY') flowNetVol += (tx.volume || 0);
+                        else if(tx.type === 'SELL') flowNetVol -= (tx.volume || 0);
+                        else if(tx.type === 'BONUS_SHARES') totalBonusShares += (tx.volume || 0);
+                        else if(tx.type === 'DIVIDEND') totalDividendCash += (tx.volume || 0);
+                    });
+
+                    const totalVol = (initPos.volume || 0) + flowNetVol + totalBonusShares;
+                    let netCapitalOutlay = ((initPos.volume || 0) * (initPos.cost || 0));
+                    pool.txs.forEach(tx => {
+                        if(tx.type === 'BUY') netCapitalOutlay += (tx.price * tx.volume + (tx.fee || 0));
+                        else if(tx.type === 'SELL') netCapitalOutlay -= (tx.price * tx.volume - (tx.fee || 0));
+                    });
+                    netCapitalOutlay -= totalDividendCash; 
+
+                    let nowCostText = "--";
+                    let stockTodayProfit = 0;
+                    const marketValue = totalVol > 0 ? (totalVol * (live.price || 0)) : 0;
+
+                    if (totalVol > 0) {
+                        nowCostText = (netCapitalOutlay / totalVol).toFixed(3);
+                        totalMarketValue += marketValue;
+                        stockTodayProfit = marketValue - netCapitalOutlay;
+                    } else {
+                        stockTodayProfit = -netCapitalOutlay; 
+                    }
+
+                    p4Html += `<tr style="${totalVol <= 0 ? 'opacity:0.5; background:#191919; font-style: italic;':''}">
+                        <td><b>${pool.name || '清仓股'}</b>${totalVol <= 0 ? '<span style="font-size:10px; background:#333; padding:2px 4px; border-radius:3px; margin-left:4px; color:#aaa">已清仓</span>' : ''}<br><small style="color:var(--text-muted)">${code}</small></td>
+                        <td>${totalVol}</td>
+                        <td style="color:#60a5fa; font-weight:bold;">${nowCostText}</td>
+                        <td>${totalVol > 0 ? (live.price || 0).toFixed(2) : '--'}</td>
+                        <td class="${stockTodayProfit >= 0 ? 'up' : 'down'}">${stockTodayProfit >= 0 ? '+' : ''}${stockTodayProfit.toFixed(2)}${totalVol <= 0 ? '<br><small style="font-size:9px;color:var(--text-muted)">(清仓结算)</small>' : ''}</td>
+                        <td>${marketValue.toFixed(2)}</td>
+                    </tr>`;
+                });
+                if(document.getElementById('position-table-body')) {
+                    document.getElementById('position-table-body').innerHTML = p4Html || '<tr><td colspan="6">暂无持仓监控数据</td></tr>';
+                }
+            } catch(e){}
+
+            // 6. 全局总资产与核心面板数字上屏（置于安全沙箱中独立渲染，不影响核心运算）
+            try {
+                const totalAssets = totalMarketValue + cash;
+                const totalReturn = totalAssets - originalInvestedAssets;
+                const returnRate = originalInvestedAssets > 0 ? (totalReturn / originalInvestedAssets) * 100 : 0;
+
+                let yesterdayStr = new Date(Date.now() - 86400000).toISOString().split('T')[0];
+                let yesterdayAssets = historicalAssetsLog[yesterdayStr] !== undefined ? historicalAssetsLog[yesterdayStr] : originalInvestedAssets; 
+                let totalAssetChangeToday = totalAssets - yesterdayAssets;
+
+                historicalAssetsLog[todayStr] = totalAssets;
+                localStorage.setItem('g5_assets_hist', JSON.stringify(historicalAssetsLog));
+
+                let grandTotalRealizedNetProfit = 0;
+                Object.keys(totalStockPoolRealizedProfit).forEach(k => { grandTotalRealizedNetProfit += totalStockPoolRealizedProfit[k]; });
+
+                if(document.getElementById('v-total-assets')) document.getElementById('v-total-assets').innerText = totalAssets.toFixed(2);
+                if(document.getElementById('v-today-profit')) document.getElementById('v-today-profit').innerHTML = `<span class="${totalAssetChangeToday >=0?'up':'down'}">${totalAssetChangeToday >= 0 ? '+' : ''}${totalAssetChangeToday.toFixed(2)}</span>`;
+                if(document.getElementById('v-total-market')) document.getElementById('v-total-market').innerText = totalMarketValue.toFixed(2);
+                if(document.getElementById('v-cash')) document.getElementById('v-cash').innerText = cash.toFixed(2);
+                if(document.getElementById('v-origin-assets')) document.getElementById('v-origin-assets').innerText = originalInvestedAssets.toFixed(2);
+                if(document.getElementById('v-total-return')) document.getElementById('v-total-return').innerHTML = `<span class="${totalReturn>=0?'up':'down'}">${totalReturn.toFixed(2)} (${returnRate.toFixed(2)}%)</span>`;
+                if(document.getElementById('v-realized-profit')) document.getElementById('v-realized-profit').innerText = grandTotalRealizedNetProfit.toFixed(2);
+                if(document.getElementById('v-total-fees')) document.getElementById('v-total-fees').innerText = totalFeesSum.toFixed(2);
+            } catch(e){}
+
+            // 7. 渲染匹配关系树状面板
+            try {
+                let p3Html = '';
+                Object.keys(matchDisplayData).forEach(code => {
+                    const item = matchDisplayData[code];
+                    let pairRows = '';
+                    let formulaStr = "暂无匹配对冲交易";
+                    if(item.pairs && item.pairs.length > 0) {
+                        let parts = [];
+                        item.pairs.forEach(p => parts.push(`(${p.sellPrice}-${p.buyPrice})*${p.volume}`));
+                        formulaStr = parts.join(" + ") + " - 手续费";
+                    }
+
+                    item.pairs.forEach(p => {
+                        pairRows += `<div style="display:flex; justify-content:space-between; margin-top:4px; font-size:11px; color:#aaa;">
+                            <span>🔹 拆分波段: (${p.sellPrice} ↔ ${p.buyPrice}) [${p.volume}股]</span>
+                            <span class="${p.profit >=0 ? 'up':'down'}">${p.profit >=0?'+':''}${p.profit.toFixed(2)}</span>
+                        </div>`;
+                    });
+
+                    p3Html += `<div class="card">
+                        <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:15px; margin-bottom:6px;">
+                            <span>${item.name} (${code})</span>
+                            <span style="color:var(--primary)">累计实现利差: +${(totalStockPoolRealizedProfit[code] || 0).toFixed(2)}</span>
+                        </div>
+                        <div style="font-size:13px; margin-top:4px;"><b>匹配数：</b><span style="color:#10b981; font-weight:bold;">${item.totalMatchedVol}</span></div>
+                        <div style="font-size:12px; margin-top:4px; color:#eab308; background:#252525; padding:6px; border-radius:4px;"><b>实现盈亏算法演示：</b><br>${formulaStr}</div>
+                        <div class="match-pool-title">未匹配池明细 (-代表卖出端悬空)：</div>
+                        <div class="match-pool-box">(${item.unmatchedStr})</div>
+                        <div style="margin-top:8px; padding-top:4px; border-top:1px solid #333; max-height:100px; overflow-y:auto;">${pairRows}</div>
+                    </div>`;
+                });
+                if(document.getElementById('match-container')) {
+                    document.getElementById('match-container').innerHTML = p3Html || '<div class="card">暂无网格流水数据</div>';
+                }
+            } catch(e){}
+
+            // 8. 彻底隔离地触发流水面板与财富日历渲染
+            renderLedger();
+            try { renderCalendarView(originalInvestedAssets); } catch(e){}
+            try { runRangeStatistics(); } catch(e){}
+        }
+
+        function renderCalendarView(originalInvestedAssets) {
+            try {
+                const container = document.getElementById('calendar-container');
+                if(!container) return;
+                container.innerHTML = '';
+                const heads = ['日','一','二','三','四','五','六'];
+                heads.forEach(h => container.innerHTML += `<div class="calendar-day-head">${h}</div>`);
+
+                const now = new Date();
+                const y = now.getFullYear();
+                const m = now.getMonth();
+                
+                if(document.getElementById('calendar-month-title')) {
+                    document.getElementById('calendar-month-title').innerText = `${y}年 ${m + 1}月财富变化日历`;
+                }
+
+                const firstDay = new Date(y, m, 1).getDay();
+                const totalDays = new Date(y, m + 1, 0).getDate();
+
+                for(let i=0; i<firstDay; i++) container.innerHTML += '<div></div>';
+
+                for(let d=1; d<=totalDays; d++) {
+                    const currentDayStr = `${y}-${String(m+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+                    let currentDayAsset = historicalAssetsLog[currentDayStr];
+                    
+                    let prevDate = new Date(y, m, d - 1);
+                    let prevDayStr = `${prevDate.getFullYear()}-${String(prevDate.getMonth()+1).padStart(2,'0')}-${String(prevDate.getDate()).padStart(2,'0')}`;
+                    let prevDayAsset = historicalAssetsLog[prevDayStr];
+
+                    let dayChange = 0;
+                    let txt = '', style = '';
+
+                    if(currentDayAsset !== undefined) {
+                        let compareTarget = prevDayAsset !== undefined ? prevDayAsset : originalInvestedAssets;
+                        dayChange = currentDayAsset - compareTarget;
+                    }
+
+                    if(dayChange !== 0) {
+                        txt = (dayChange > 0 ? '+' : '') + dayChange.toFixed(0);
+                        style = dayChange > 0 ? 'color:var(--up-color);' : 'color:var(--down-color);';
+                    }
+
+                    container.innerHTML += `<div class="calendar-cell">
+                        <span class="day-num">${d}</span>
+                        <span class="day-profit" style="${style}">${txt}</span>
+                    </div>`;
+                }
+            } catch(e){}
+        }
+
+        function runRangeStatistics() {
+            try {
+                const startStr = document.getElementById('stat-start-date').value;
+                const endStr = document.getElementById('stat-end-date').value;
+                if(!startStr || !endStr) return;
+
+                let startAsset = historicalAssetsLog[startStr];
+                let endAsset = historicalAssetsLog[endStr];
+
+                let originalInvestedAssets = config.initCash || 0;
+                Object.keys(initialPositions).forEach(c => {
+                    if(initialPositions[c]) originalInvestedAssets += ((initialPositions[c].volume || 0) * (initialPositions[c].cost || 0));
+                });
+
+                if(startAsset === undefined) startAsset = originalInvestedAssets;
+                if(endAsset === undefined) endAsset = originalInvestedAssets;
+
+                let rangeAssetDelta = endAsset - startAsset;
+                if(document.getElementById('range-asset-change')) {
+                    document.getElementById('range-asset-change').innerText = (rangeAssetDelta >= 0 ? '+' : '') + rangeAssetDelta.toFixed(2);
+                    document.getElementById('range-asset-change').className = rangeAssetDelta >= 0 ? 'up' : 'down';
+                }
+
+                let filteredMatches = [];
+                rangeMatchesGlobal.forEach(m => {
+                    if(m && m.date >= startStr && m.date <= endStr) filteredMatches.push(m);
+                });
+                if(document.getElementById('range-match-count')) {
+                    document.getElementById('range-match-count').innerText = `${filteredMatches.length} 组`;
+                }
+            } catch(e){}
+        }
+
+        async function triggerDataRefresh() {
+            if (!navigator.onLine) {
+                alert("当前离线，连接网络后可刷新实时行情。");
+                return;
+            }
+            let uniqueCodes = [];
+            transactions.forEach(t => { if(t.code && uniqueCodes.indexOf(t.code) === -1) uniqueCodes.push(t.code); });
+            Object.keys(initialPositions).forEach(k => { if(uniqueCodes.indexOf(k) === -1) uniqueCodes.push(k); });
+            
+            if(uniqueCodes.length === 0) return;
+            
+            for(let i=0; i<uniqueCodes.length; i++) {
+                let code = uniqueCodes[i];
+                let secid = (code.startsWith('6') || code.startsWith('688')) ? `1.${code}` : `0.${code}`;
+                try {
+                    const res = await fetch(`https://push2.eastmoney.com/api/qt/stock/get?secid=${secid}&fields=f43,f162`);
+                    const json = await res.json();
+                    if(json && json.data) {
+                        const curPrice = json.data.f43 / 100;
+                        const yestPrice = json.data.f162 / 100;
+                        if(curPrice > 0) {
+                            stockPrices[code] = { price: curPrice, yesterdayPrice: yestPrice || curPrice };
+                        }
+                    }
+                } catch(e) {
+                    console.log("报价同步异常拦截:", e);
+                }
+            }
+            localStorage.setItem('g5_prices', JSON.stringify(stockPrices));
+            
+            const tStr = new Date().toISOString().split('T')[0];
+            delete historicalAssetsLog[tStr];
+
+            calculateEngine();
+            alert("多维实时报价同步完毕！财富日历与当日盈亏已校准！");
+        }
+
+        // ── 备份与恢复模块 ────────────────────────────────────────────────────────
+        function exportBackup() {
+            try {
+                const backupData = {
+                    _version: "g5_backup_v1",
+                    _exportTime: new Date().toISOString(),
+                    g5_tx: transactions,
+                    g5_cfg: config,
+                    g5_prices: stockPrices,
+                    g5_init_pos: initialPositions,
+                    g5_assets_hist: historicalAssetsLog,
+                    g5_learned_stocks: learnedStockDict
+                };
+                const jsonStr = JSON.stringify(backupData, null, 2);
+                const blob = new Blob([jsonStr], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const dateStr = new Date().toISOString().slice(0, 10);
+                a.href = url;
+                a.download = '网格量化备份_' + dateStr + '.json';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                const statusEl = document.getElementById('backup-status');
+                if (statusEl) statusEl.innerText = '✓ 备份文件已导出，请妥善保存！';
+            } catch(e) {
+                alert('导出失败：' + e.message);
+            }
+        }
+
+        function importBackup(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = JSON.parse(e.target.result);
+                    // 基本格式校验
+                    if (!data._version || data._version !== 'g5_backup_v1') {
+                        if (!confirm('该文件格式非标准备份包，仍要尝试导入吗？')) { input.value = ''; return; }
+                    }
+                    if (!confirm('导入将覆盖当前所有数据（交易流水、底仓、配置等），确认继续吗？')) { input.value = ''; return; }
+
+                    // 逐项写入 localStorage 并同步内存变量
+                    if (data.g5_tx && Array.isArray(data.g5_tx)) {
+                        transactions = data.g5_tx;
+                        localStorage.setItem('g5_tx', JSON.stringify(transactions));
+                    }
+                    if (data.g5_cfg && typeof data.g5_cfg === 'object') {
+                        config = Object.assign({ commission: 0.025, tax: 0.05, initCash: 100000 }, data.g5_cfg);
+                        localStorage.setItem('g5_cfg', JSON.stringify(config));
+                    }
+                    if (data.g5_prices && typeof data.g5_prices === 'object') {
+                        stockPrices = data.g5_prices;
+                        localStorage.setItem('g5_prices', JSON.stringify(stockPrices));
+                    }
+                    if (data.g5_init_pos && typeof data.g5_init_pos === 'object') {
+                        initialPositions = data.g5_init_pos;
+                        localStorage.setItem('g5_init_pos', JSON.stringify(initialPositions));
+                    }
+                    if (data.g5_assets_hist && typeof data.g5_assets_hist === 'object') {
+                        historicalAssetsLog = data.g5_assets_hist;
+                        localStorage.setItem('g5_assets_hist', JSON.stringify(historicalAssetsLog));
+                    }
+                    if (data.g5_learned_stocks && typeof data.g5_learned_stocks === 'object') {
+                        learnedStockDict = data.g5_learned_stocks;
+                        localStorage.setItem('g5_learned_stocks', JSON.stringify(learnedStockDict));
+                    }
+
+                    input.value = ''; // 清空 input，允许重复导入同一文件
+                    const exportTime = data._exportTime ? '（备份时间：' + data._exportTime.slice(0, 16).replace('T', ' ') + '）' : '';
+                    const statusEl = document.getElementById('backup-status');
+                    if (statusEl) statusEl.innerText = '✓ 数据恢复成功！共导入 ' + transactions.length + ' 条流水' + exportTime;
+                    calculateEngine();
+                } catch(err) {
+                    input.value = '';
+                    alert('导入失败，文件可能已损坏或格式不正确：' + err.message);
+                }
+            };
+            reader.readAsText(file, 'utf-8');
+        }
+        // ── 备份与恢复模块结束 ──────────────────────────────────────────────────
+
+        window.onload = () => { calculateEngine(); };
+    </script>
+</body>
+</html>
